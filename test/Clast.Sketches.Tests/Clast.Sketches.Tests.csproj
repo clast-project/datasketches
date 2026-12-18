@@ -21,7 +21,9 @@
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
-    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
+    <!-- PuffinFile parses the Puffin footer's JSON. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Clast.Sketches\Clast.Sketches.csproj" />
@@ -32,5 +34,7 @@
   <ItemGroup>
     <!-- Serialization snapshots from apache/datasketches-tck; see NOTICE. -->
     <None Include="data\*.sk" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Iceberg Puffin theta fixtures; regenerate with tools/iceberg-theta-fixtures. -->
+    <None Include="data\iceberg\*.puffin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
