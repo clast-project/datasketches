@@ -39,6 +39,14 @@
 
   <build>
     <plugins>
+      <!-- Pinned: Maven 3.8 and older default to compiler plugin 3.1, which
+           ignores maven.compiler.release and targets Java 5, which JDK 17
+           rejects. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+      </plugin>
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
