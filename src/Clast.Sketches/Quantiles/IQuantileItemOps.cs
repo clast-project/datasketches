@@ -41,6 +41,7 @@ internal interface IQuantileItemOps<T>
 
     /// <summary>Sorts <paramref name="count"/> items of <paramref name="array"/> from <paramref name="index"/>.</summary>
     void Sort(T[] array, int index, int count);
+
 }
 
 /// <summary>Double-precision items.</summary>
@@ -56,7 +57,16 @@ internal readonly struct DoubleOps : IQuantileItemOps<double>
     public void Write(Span<byte> destination, double value) =>
         BinaryPrimitives.WriteInt64LittleEndian(destination, BitConverter.DoubleToInt64Bits(value));
 
-    public void Sort(double[] array, int index, int count) => Array.Sort(array, index, count);
+    public void Sort(double[] array, int index, int count)
+    {
+        // Short runs dominate the KLL update path; see SortingNetwork.
+        if (count <= SortingNetwork.MaxLength && SortingNetwork.IsAcceleratedForDouble)
+        {
+            SortingNetwork.Sort(array.AsSpan(index, count));
+            return;
+        }
+        Array.Sort(array, index, count);
+    }
 }
 
 /// <summary>Single-precision items.</summary>
@@ -72,7 +82,15 @@ internal readonly struct FloatOps : IQuantileItemOps<float>
     public void Write(Span<byte> destination, float value) =>
         BinaryPrimitives.WriteInt32LittleEndian(destination, SingleToInt32Bits(value));
 
-    public void Sort(float[] array, int index, int count) => Array.Sort(array, index, count);
+    public void Sort(float[] array, int index, int count)
+    {
+        if (count <= SortingNetwork.MaxLength && SortingNetwork.IsAcceleratedForSingle)
+        {
+            SortingNetwork.Sort(array.AsSpan(index, count));
+            return;
+        }
+        Array.Sort(array, index, count);
+    }
 
     // BitConverter.SingleToInt32Bits does not exist on netstandard2.0.
     private static unsafe int SingleToInt32Bits(float value) => *(int*)&value;
@@ -92,5 +110,7 @@ internal readonly struct LongOps : IQuantileItemOps<long>
     public void Write(Span<byte> destination, long value) =>
         BinaryPrimitives.WriteInt64LittleEndian(destination, value);
 
+    // No network for longs: SSE2 has no packed 64-bit integer minimum, and no
+    // sketch uses this type yet, so there is nothing to justify an untested path.
     public void Sort(long[] array, int index, int count) => Array.Sort(array, index, count);
 }

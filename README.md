@@ -209,6 +209,13 @@ so two sketches fed identical values do not generally serialize to identical
 bytes. Reading and re-writing an image is exact; rebuilding one from the same
 data is not.
 
+Compaction sorts a short run on every pass — around seventy thousand sorts of a
+dozen items while absorbing a million values, which is the bulk of the update
+cost. Those go through a branchless sorting network built on SSE2 or ARM NEON
+minimum and maximum, with a portable fallback; serialization moves the retained
+items as one block on little-endian hosts, and merging rents its scratch buffers
+rather than allocating them.
+
 ## Target frameworks
 
 - `netstandard2.0`
