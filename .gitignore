@@ -20,3 +20,6 @@ tmp/
 
 ## Claude Code session state
 .claude/
+
+## Fixture generator (Maven)
+tools/*/target/
