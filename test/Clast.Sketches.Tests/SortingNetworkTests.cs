@@ -178,4 +178,103 @@ public class SortingNetworkTests
             Assert.Equal(before[buffer.Length - 1 - i], buffer[buffer.Length - 1 - i]);
         }
     }
+
+    /// <summary>
+    /// Sorting must permute values, never replace them. <c>+0</c> and <c>-0</c>
+    /// compare equal, so a compare-exchange built from min and max can emit
+    /// one of them twice and the other not at all, and value equality cannot
+    /// see it. Every sign pattern of zeros at every length, compared by bit
+    /// pattern. A leading 1 keeps the run out of order so the network runs.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public void PreservesSignedZerosInDoubles(int length)
+    {
+        if (length < 2) { return; }
+        for (int signs = 0; signs < 1 << (length - 1); signs++)
+        {
+            double[] input = new double[length];
+            input[0] = 1.0;
+            for (int i = 1; i < length; i++) { input[i] = ((signs >> (i - 1)) & 1) == 0 ? 0.0 : -0.0; }
+            long[] before = BitsOf(input);
+
+            SortingNetwork.Sort(input.AsSpan());
+
+            AssertSameMultiset(before, BitsOf(input));
+            AssertAscending(input);
+        }
+    }
+
+    /// <summary>The same for floats, which take their own instructions.</summary>
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public void PreservesSignedZerosInFloats(int length)
+    {
+        if (length < 2) { return; }
+        for (int signs = 0; signs < 1 << (length - 1); signs++)
+        {
+            float[] input = new float[length];
+            input[0] = 1.0f;
+            for (int i = 1; i < length; i++) { input[i] = ((signs >> (i - 1)) & 1) == 0 ? 0.0f : -0.0f; }
+            long[] before = BitsOf(input);
+
+            SortingNetwork.Sort(input.AsSpan());
+
+            AssertSameMultiset(before, BitsOf(input));
+            AssertAscending(input);
+        }
+    }
+
+    /// <summary>Signed zeros mixed with other values, at random positions.</summary>
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public void PreservesValuesBitForBitAmongMixedInputs(int length)
+    {
+        double[] pool = [-0.0, 0.0, -1.0, 1.0, 0.5, -0.5, double.Epsilon, -double.Epsilon];
+        var random = new Random(length + 900);
+        for (int trial = 0; trial < 2_000; trial++)
+        {
+            double[] doubles = new double[length];
+            float[] floats = new float[length];
+            for (int i = 0; i < length; i++)
+            {
+                doubles[i] = pool[random.Next(pool.Length)];
+                floats[i] = (float)doubles[i];
+            }
+            long[] doublesBefore = BitsOf(doubles);
+            long[] floatsBefore = BitsOf(floats);
+
+            SortingNetwork.Sort(doubles.AsSpan());
+            SortingNetwork.Sort(floats.AsSpan());
+
+            AssertSameMultiset(doublesBefore, BitsOf(doubles));
+            AssertAscending(doubles);
+            AssertSameMultiset(floatsBefore, BitsOf(floats));
+            AssertAscending(floats);
+        }
+    }
+
+    private static long[] BitsOf(double[] values) =>
+        values.Select(BitConverter.DoubleToInt64Bits).ToArray();
+
+    private static long[] BitsOf(float[] values) =>
+        values.Select(v => (long)BitConverter.ToInt32(BitConverter.GetBytes(v), 0)).ToArray();
+
+    private static void AssertSameMultiset(long[] expected, long[] actual)
+    {
+        long[] e = (long[])expected.Clone();
+        long[] a = (long[])actual.Clone();
+        Array.Sort(e);
+        Array.Sort(a);
+        Assert.Equal(e, a);
+    }
+
+    private static void AssertAscending<T>(T[] values)
+        where T : IComparable<T>
+    {
+        for (int i = 1; i < values.Length; i++)
+        {
+            Assert.True(values[i - 1].CompareTo(values[i]) <= 0, $"Out of order at {i}.");
+        }
+    }
 }

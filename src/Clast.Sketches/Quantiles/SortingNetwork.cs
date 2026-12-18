@@ -37,8 +37,10 @@ namespace Clast.Sketches.Quantiles;
 /// the cross-platform <c>Vector128.Min</c>: the latter is specified to match
 /// <see cref="Math.Min(double, double)"/>, whose NaN and negative-zero handling
 /// costs several extra instructions per operation and made the whole network
-/// 1.7x <em>slower</em> than <see cref="Array.Sort(Array)"/>. Raw minimum is
-/// safe here because the sketch rejects NaN on update. And the network's inputs
+/// 1.7x <em>slower</em> than <see cref="Array.Sort(Array)"/>. Raw minimum
+/// needs one precaution, described on <c>CE</c>: the maximum takes its
+/// operands reversed, or a <c>+0</c> and a <c>-0</c> would come out as two
+/// copies of one of them. And the network's inputs
 /// are padded in a stack buffer rather than loaded conditionally, so that
 /// neither loading nor storing reintroduces the branches the network exists to
 /// avoid.
@@ -163,11 +165,33 @@ internal static class SortingNetwork
     /// One compare-exchange, two instructions and no branch.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A compare-exchange must permute its operands, never duplicate one, or
+    /// sorting would change the values a sketch holds. On x86,
+    /// <c>min(a, b)</c> is <c>a &lt; b ? a : b</c> and <c>max(a, b)</c> is
+    /// <c>a &gt; b ? a : b</c>: both return the second operand when the two
+    /// compare equal or unordered, so <c>min(a, b)</c> with <c>max(a, b)</c>
+    /// would turn a <c>+0</c> and a <c>-0</c> into two copies of one. Taking
+    /// the maximum as <c>max(b, a)</c> makes the pair an exact conditional
+    /// swap — equal and unordered operands come out as <c>(b, a)</c> — at no
+    /// extra cost, and it keeps both zeros. ARM's <c>fmin</c> and <c>fmax</c>
+    /// already order <c>-0</c> below <c>+0</c>, so they need no such care.
+    /// </para>
+    /// <para>
+    /// NaN is outside the domain: the sketch rejects it on update, so only a
+    /// hostile image can carry one. A NaN compares unordered with the
+    /// <c>+∞</c> padding of a short run and can trade places with it, leaving
+    /// <c>+∞</c> in the run. That changes the hostile sketch's contents but
+    /// cannot touch memory outside the run; checking for NaN would cost a scan
+    /// on every sort of input the sketch never accepts.
+    /// </para>
+    /// <para>
     /// The <c>typeof</c> tests are constants once the JIT specializes this for a
     /// value type, so exactly one pair of instructions survives. Only lane zero
     /// is ever read; the upper lanes hold whatever
     /// <c>CreateScalarUnsafe</c> left there, which min and max propagate
     /// harmlessly.
+    /// </para>
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void CE<T>(ref Vector128<T> a, ref Vector128<T> b)
@@ -181,7 +205,7 @@ internal static class SortingNetwork
             if (Sse2.IsSupported)
             {
                 lo = Sse2.Min(da, db).As<double, T>();
-                hi = Sse2.Max(da, db).As<double, T>();
+                hi = Sse2.Max(db, da).As<double, T>();
             }
             else
             {
@@ -196,7 +220,7 @@ internal static class SortingNetwork
             if (Sse.IsSupported)
             {
                 lo = Sse.Min(fa, fb).As<float, T>();
-                hi = Sse.Max(fa, fb).As<float, T>();
+                hi = Sse.Max(fb, fa).As<float, T>();
             }
             else
             {
